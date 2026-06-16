@@ -1,0 +1,405 @@
+---
+import Layout from '../layouts/Layout.astro';
+
+const filters = [
+  { label: '30 Days',  value: '30days'  },
+  { label: '3 Months', value: '3months' },
+  { label: '6 Months', value: '6months' },
+  { label: '1 Year',   value: '1year'   },
+  { label: 'All',      value: 'all'     },
+];
+---
+<Layout title="Blood Pressure" activePage="bloodpressure">
+  <div class="max-w-lg mx-auto mb-8">
+    <div class="bg-white rounded-lg shadow p-6">
+      <h2 class="text-xl font-semibold mb-4">Add Blood Pressure Reading</h2>
+
+      <div id="banner" class="hidden mb-4 p-3 rounded text-sm"></div>
+
+      <form id="bp-form">
+        <div class="grid grid-cols-3 gap-3 mb-4">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Systolic</label>
+            <input
+              type="number" id="systolic"
+              step="1" min="1" max="400" required
+              placeholder="120"
+              class="w-full border rounded px-3 py-2 focus:outline-none focus:border-brand-500 text-lg text-center"
+            />
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Diastolic</label>
+            <input
+              type="number" id="diastolic"
+              step="1" min="1" max="400" required
+              placeholder="80"
+              class="w-full border rounded px-3 py-2 focus:outline-none focus:border-brand-500 text-lg text-center"
+            />
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Pulse</label>
+            <input
+              type="number" id="pulse"
+              step="1" min="1" max="400" required
+              placeholder="65"
+              class="w-full border rounded px-3 py-2 focus:outline-none focus:border-brand-500 text-lg text-center"
+            />
+          </div>
+        </div>
+
+        <div class="mb-4 bg-brand-50 rounded p-3 text-sm text-brand-700">
+          Auto-filled: current date/time will be used as the reading timestamp.
+          Multiple readings per day are allowed.
+        </div>
+
+        <button
+          type="submit"
+          class="w-full bg-brand-600 text-white py-2 px-4 rounded hover:bg-brand-700 font-medium"
+        >
+          Add Reading
+        </button>
+      </form>
+    </div>
+
+    <div class="bg-white rounded-lg shadow p-6 mt-6">
+      <h2 class="text-xl font-semibold mb-4">Import CSV</h2>
+
+      <div id="import-banner" class="hidden mb-4 p-3 rounded text-sm"></div>
+
+      <div class="mb-4 bg-gray-50 rounded p-3">
+        <p class="text-sm font-medium text-gray-700 mb-2">Expected CSV format:</p>
+        <pre class="text-xs text-gray-600 bg-white border rounded p-2 overflow-x-auto">Datum,Uhrzeit,systolisch,diastolisch,Puls
+02.01.2006,15:04,120,80,65</pre>
+      </div>
+
+      <form id="import-form" class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">CSV File</label>
+          <input
+            type="file" id="csv_file" name="csv_file" accept=".csv"
+            class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded file:border-0 file:text-sm file:font-medium file:bg-brand-50 file:text-brand-700 hover:file:bg-brand-100"
+          />
+        </div>
+        <div class="flex gap-4">
+          <button
+            type="submit"
+            class="bg-brand-600 text-white px-4 py-2 rounded hover:bg-brand-700 text-sm font-medium"
+          >
+            Import
+          </button>
+          <a
+            href="/api/bloodpressure/template"
+            download
+            class="border border-gray-300 text-gray-700 px-4 py-2 rounded hover:bg-gray-50 text-sm font-medium"
+          >
+            Download Template
+          </a>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="flex gap-2 mb-6" id="filter-bar">
+    {filters.map(f => (
+      <button
+        type="button"
+        data-filter={f.value}
+        class="filter-btn px-4 py-2 rounded text-sm font-medium border text-gray-600 hover:text-gray-900"
+      >
+        {f.label}
+      </button>
+    ))}
+  </div>
+
+  <div id="empty-state" class="hidden text-center py-16">
+    <p class="text-gray-500">No blood pressure readings found for this period.</p>
+  </div>
+
+  <div id="stats-cards" class="hidden grid grid-cols-2 md:grid-cols-4 gap-4 mb-6"></div>
+
+  <div id="chart-container" class="hidden bg-white rounded-lg shadow p-4 mb-6">
+    <canvas id="bp-chart"></canvas>
+    <p class="mt-3 text-xs text-gray-500 flex items-center gap-2">
+      <span class="inline-block w-3 h-3 rounded-sm" style="background: rgba(34, 197, 94, 0.4)"></span>
+      Normal range (systolic 90–120, diastolic 60–80 mmHg)
+    </p>
+  </div>
+
+  <div id="table-container" class="hidden bg-white rounded-lg shadow overflow-hidden"></div>
+</Layout>
+
+<script>
+// @ts-nocheck
+import Chart from 'chart.js/auto';
+
+var chart = null;
+var currentFilter = '30days';
+
+// Translucent green bands marking the healthy ranges (mmHg). Drawn behind the
+// data lines via a custom plugin so the actual readings stay readable.
+var NORMAL_BANDS = [
+  { from: 90, to: 120 }, // systolic normal
+  { from: 60, to: 80 },  // diastolic normal
+];
+
+var normalRangePlugin = {
+  id: 'normalRange',
+  beforeDatasetsDraw: function (chart) {
+    var yScale = chart.scales.y;
+    var area = chart.chartArea;
+    if (!yScale || !area) return;
+
+    var ctx = chart.ctx;
+    ctx.save();
+    ctx.fillStyle = 'rgba(34, 197, 94, 0.12)';
+    NORMAL_BANDS.forEach(function (b) {
+      var yHi = yScale.getPixelForValue(b.to);
+      var yLo = yScale.getPixelForValue(b.from);
+      var top = Math.max(Math.min(yHi, yLo), area.top);
+      var bottom = Math.min(Math.max(yHi, yLo), area.bottom);
+      if (bottom > top) {
+        ctx.fillRect(area.left, top, area.right - area.left, bottom - top);
+      }
+    });
+    ctx.restore();
+  },
+};
+
+function showBanner(type, message) {
+  var banner = document.getElementById('banner');
+  banner.textContent = message;
+  banner.className =
+    type === 'success'
+      ? 'mb-4 p-3 rounded text-sm bg-green-100 text-green-800'
+      : 'mb-4 p-3 rounded text-sm bg-red-100 text-red-800';
+  banner.classList.remove('hidden');
+  setTimeout(function () { banner.classList.add('hidden'); }, 5000);
+}
+
+function init() {
+  document.querySelectorAll('.filter-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      currentFilter = btn.dataset.filter;
+      highlightFilter();
+      loadData();
+    });
+  });
+
+  document.getElementById('bp-form').addEventListener('submit', async function (e) {
+    e.preventDefault();
+
+    var body = {
+      systolic: parseInt(document.getElementById('systolic').value, 10),
+      diastolic: parseInt(document.getElementById('diastolic').value, 10),
+      pulse: parseInt(document.getElementById('pulse').value, 10),
+    };
+
+    try {
+      var resp = await fetch('/api/bloodpressure', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      var data = await resp.json();
+
+      if (resp.status === 201) {
+        showBanner('success', 'Blood pressure reading added successfully!');
+        document.getElementById('bp-form').reset();
+        loadData();
+      } else {
+        showBanner('error', data.error || 'An error occurred.');
+      }
+    } catch {
+      showBanner('error', 'Network error. Please try again.');
+    }
+  });
+
+  document.getElementById('import-form').addEventListener('submit', async function (e) {
+    e.preventDefault();
+
+    var fileInput = document.getElementById('csv_file');
+    if (!fileInput.files || !fileInput.files[0]) {
+      showImportBanner('error', 'Please select a CSV file.', []);
+      return;
+    }
+
+    var formData = new FormData();
+    formData.append('csv_file', fileInput.files[0]);
+
+    try {
+      var resp = await fetch('/api/bloodpressure/import', { method: 'POST', body: formData });
+      var data = await resp.json();
+
+      var msg = 'Imported: ' + data.imported + '  |  Errors: ' + data.errors;
+      var type = data.errors > 0 ? 'warning' : 'success';
+      showImportBanner(type, msg, data.error_details || []);
+
+      if (data.imported > 0) {
+        document.getElementById('import-form').reset();
+        loadData();
+      }
+    } catch {
+      showImportBanner('error', 'Network error. Please try again.', []);
+    }
+  });
+
+  highlightFilter();
+  loadData();
+}
+
+function showImportBanner(type, message, details) {
+  var banner = document.getElementById('import-banner');
+  var cls =
+    type === 'success'  ? 'mb-4 p-3 rounded text-sm bg-green-100 text-green-800' :
+    type === 'warning'  ? 'mb-4 p-3 rounded text-sm bg-yellow-100 text-yellow-800' :
+                          'mb-4 p-3 rounded text-sm bg-red-100 text-red-800';
+
+  var html = '<p>' + message + '</p>';
+  if (details && details.length > 0) {
+    html += '<ul class="mt-2 list-disc list-inside text-xs">' +
+      details.map(function (d) { return '<li>' + d + '</li>'; }).join('') +
+      '</ul>';
+  }
+  banner.className = cls;
+  banner.innerHTML = html;
+  banner.classList.remove('hidden');
+}
+
+function highlightFilter() {
+  document.querySelectorAll('.filter-btn').forEach(function (btn) {
+    if (btn.dataset.filter === currentFilter) {
+      btn.className = 'filter-btn px-4 py-2 rounded text-sm font-medium border bg-brand-600 text-white border-brand-600';
+    } else {
+      btn.className = 'filter-btn px-4 py-2 rounded text-sm font-medium border text-gray-600 hover:text-gray-900';
+    }
+  });
+}
+
+async function loadData() {
+  var empty = document.getElementById('empty-state');
+  var statsEl = document.getElementById('stats-cards');
+  var chartEl = document.getElementById('chart-container');
+  var tableEl = document.getElementById('table-container');
+
+  try {
+    var resp = await fetch('/api/bloodpressure?filter=' + currentFilter);
+    var data = await resp.json();
+
+    if (!data.records || data.records.length === 0) {
+      empty.classList.remove('hidden');
+      statsEl.classList.add('hidden');
+      chartEl.classList.add('hidden');
+      tableEl.classList.add('hidden');
+      return;
+    }
+
+    empty.classList.add('hidden');
+    renderStats(data.stats);
+    renderChart(data.records);
+    renderTable(data.records);
+  } catch {
+    empty.classList.remove('hidden');
+  }
+}
+
+function renderStats(stats) {
+  document.getElementById('stats-cards').innerHTML =
+    card('Latest Systolic', stats.latest_systolic + ' mmHg', '') +
+    card('Latest Diastolic', stats.latest_diastolic + ' mmHg', '') +
+    card('Latest Pulse', stats.latest_pulse + ' bpm', '') +
+    card('Readings', stats.count, '');
+  document.getElementById('stats-cards').classList.remove('hidden');
+}
+
+function card(label, value, extraClass) {
+  return (
+    '<div class="bg-white rounded-lg shadow p-4">' +
+      '<div class="text-sm text-gray-500">' + label + '</div>' +
+      '<div class="text-2xl font-bold ' + extraClass + '">' + value + '</div>' +
+    '</div>'
+  );
+}
+
+function renderChart(records) {
+  document.getElementById('chart-container').classList.remove('hidden');
+
+  var labels = records.map(function (r) { return new Date(r.measured_at).toLocaleString(); });
+  var systolic = records.map(function (r) { return r.systolic; });
+  var diastolic = records.map(function (r) { return r.diastolic; });
+  var pulse = records.map(function (r) { return r.pulse; });
+
+  if (chart) { chart.destroy(); }
+
+  chart = new Chart(document.getElementById('bp-chart').getContext('2d'), {
+    type: 'line',
+    plugins: [normalRangePlugin],
+    data: {
+      labels: labels,
+      datasets: [{
+        label: 'Systolic',
+        data: systolic,
+        borderColor: 'rgb(220, 38, 38)',
+        backgroundColor: 'rgba(220, 38, 38, 0.1)',
+        fill: false,
+        tension: 0.3,
+      }, {
+        label: 'Diastolic',
+        data: diastolic,
+        borderColor: 'rgb(37, 99, 235)',
+        backgroundColor: 'rgba(37, 99, 235, 0.1)',
+        fill: false,
+        tension: 0.3,
+      }, {
+        label: 'Pulse',
+        data: pulse,
+        borderColor: 'rgb(34, 197, 94)',
+        backgroundColor: 'rgba(34, 197, 94, 0.1)',
+        borderDash: [4, 4],
+        fill: false,
+        tension: 0.3,
+      }],
+    },
+    options: {
+      responsive: true,
+      scales: {
+        y: { beginAtZero: false },
+        x: { ticks: { maxRotation: 45, minRotation: 45 } },
+      },
+    },
+  });
+}
+
+function renderTable(records) {
+  var reversed = records.slice().reverse();
+
+  var rows = reversed.map(function (r) {
+    return (
+      '<tr class="border-t">' +
+        '<td class="px-4 py-3 text-sm">' + new Date(r.measured_at).toLocaleString() + '</td>' +
+        '<td class="px-4 py-3 text-sm font-medium">' + r.systolic + ' / ' + r.diastolic + ' mmHg</td>' +
+        '<td class="px-4 py-3 text-sm">' + r.pulse + ' bpm</td>' +
+      '</tr>'
+    );
+  }).join('');
+
+  document.getElementById('table-container').innerHTML =
+    '<table class="w-full">' +
+      '<thead class="bg-gray-50">' +
+        '<tr>' +
+          '<th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date</th>' +
+          '<th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Blood Pressure</th>' +
+          '<th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Pulse</th>' +
+        '</tr>' +
+      '</thead>' +
+      '<tbody>' + rows + '</tbody>' +
+    '</table>';
+
+  document.getElementById('table-container').classList.remove('hidden');
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', init);
+} else {
+  init();
+}
+</script>

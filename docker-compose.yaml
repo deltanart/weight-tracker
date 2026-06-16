@@ -1,0 +1,18 @@
+services:
+  app:
+    image: codeberg.org/deltanart/weight-tracker:latest
+    container_name: weight-tracker
+    pull_policy: always
+    ports:
+      - "8080:8080"
+    environment:
+      - DB_CONNECTION=mariadb
+      - DB_HOST=192.168.1.10
+      - DB_PORT=3306
+      - DB_DATABASE=weight_importer
+      - DB_USERNAME=weight_user
+      - DB_PASSWORD=password
+      - PORT=8080
+    volumes:
+      - ./data:/data
+    restart: unless-stopped

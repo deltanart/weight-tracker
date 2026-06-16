@@ -1,0 +1,145 @@
+---
+import Layout from '../layouts/Layout.astro';
+---
+<Layout title="Add Weight" activePage="add">
+  <div class="max-w-lg mx-auto">
+    <div class="bg-white rounded-lg shadow p-6">
+      <h2 class="text-xl font-semibold mb-4">Add Weight Entry</h2>
+
+      <div id="banner" class="hidden mb-4 p-3 rounded text-sm"></div>
+
+      <form id="add-form">
+        <div class="mb-6 text-center">
+          <label class="block text-sm font-medium text-gray-700 mb-1">Weight (kg)</label>
+          <input
+            type="number" id="weight_measurement"
+            step="0.01" min="0" max="999.99" required
+            placeholder="75.0"
+            class="text-4xl font-bold text-center w-full border-b-2 border-gray-300 focus:border-brand-500 outline-none py-2 bg-transparent"
+          />
+        </div>
+
+        <div class="mb-4">
+          <label class="block text-sm font-medium text-gray-700 mb-1">Hip Circumference (cm)</label>
+          <input
+            type="number" id="hip_measurement"
+            step="0.1" min="0" max="300"
+            placeholder="95"
+            class="w-full border rounded px-3 py-2 focus:outline-none focus:border-brand-500 text-sm"
+          />
+        </div>
+
+        <div class="mb-4 bg-brand-50 rounded p-3 text-sm text-brand-700">
+          Auto-filled: current date/time will be used as the record timestamp.
+          Height and gender are taken from your <a href="/settings/" class="underline font-medium">profile settings</a>.
+        </div>
+
+        <button
+          type="submit"
+          class="w-full bg-brand-600 text-white py-2 px-4 rounded hover:bg-brand-700 font-medium"
+        >
+          Add Entry
+        </button>
+      </form>
+    </div>
+
+    <div id="recent-records" class="mt-6"></div>
+  </div>
+</Layout>
+
+<script is:inline>
+let profile = { height: null, gender: null };
+
+document.addEventListener('DOMContentLoaded', function () {
+  loadRecentRecords();
+  loadProfile();
+
+  document.getElementById('add-form').addEventListener('submit', async function (e) {
+    e.preventDefault();
+
+    const weight = parseFloat(document.getElementById('weight_measurement').value);
+    const hipVal = document.getElementById('hip_measurement').value;
+
+    const body = { weight_measurement: weight };
+    if (profile.height != null) body.height = profile.height;
+    if (hipVal) body.hip_measurement = parseFloat(hipVal);
+    if (profile.gender != null) body.gender = profile.gender;
+
+    try {
+      const resp = await fetch('/api/records', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await resp.json();
+
+      if (resp.status === 201) {
+        showBanner('success', 'Weight entry added successfully!');
+        document.getElementById('add-form').reset();
+        loadRecentRecords();
+      } else if (resp.status === 409) {
+        showBanner('error', 'A record for this date/time already exists.');
+      } else {
+        showBanner('error', data.error || 'An error occurred.');
+      }
+    } catch {
+      showBanner('error', 'Network error. Please try again.');
+    }
+  });
+});
+
+function showBanner(type, message) {
+  const banner = document.getElementById('banner');
+  banner.textContent = message;
+  banner.className =
+    type === 'success'
+      ? 'mb-4 p-3 rounded text-sm bg-green-100 text-green-800'
+      : 'mb-4 p-3 rounded text-sm bg-red-100 text-red-800';
+  banner.classList.remove('hidden');
+  setTimeout(() => banner.classList.add('hidden'), 5000);
+}
+
+async function loadProfile() {
+  try {
+    const resp = await fetch('/api/profile');
+    if (!resp.ok) return;
+    profile = await resp.json();
+  } catch {
+    // silently ignore; entry can still be added without height/gender
+  }
+}
+
+async function loadRecentRecords() {
+  try {
+    const resp = await fetch('/api/records/recent');
+    const data = await resp.json();
+    const container = document.getElementById('recent-records');
+
+    if (!data.records || data.records.length === 0) {
+      container.innerHTML = '';
+      return;
+    }
+
+    container.innerHTML =
+      '<div class="bg-white rounded-lg shadow">' +
+        '<div class="p-4 border-b"><h3 class="font-semibold text-gray-700 text-sm">Recent Entries</h3></div>' +
+        '<div class="divide-y">' +
+          data.records.map(function (r) {
+            return (
+              '<div class="px-4 py-3 flex justify-between items-center">' +
+                '<span class="text-sm text-gray-500">' + fmtDate(r.weight_date) + '</span>' +
+                '<span class="font-medium text-sm">' + r.weight_measurement + ' ' + r.weight_unit + '</span>' +
+              '</div>'
+            );
+          }).join('') +
+        '</div>' +
+      '</div>';
+  } catch {
+    // silently ignore
+  }
+}
+
+function fmtDate(iso) {
+  return new Date(iso).toLocaleString();
+}
+</script>

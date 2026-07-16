@@ -105,7 +105,7 @@ func (h *RecordHandler) HandleGetRecords(w http.ResponseWriter, r *http.Request)
 		cutoff = now.AddDate(-1, 0, 0)
 	case "3years":
 		cutoff = now.AddDate(-3, 0, 0)
-	case "5year":
+	case "5years":
 		cutoff = now.AddDate(-5, 0, 0)
 	}
 

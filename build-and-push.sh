@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REGISTRY_URL="codeberg.org"
+REGISTRY_URL="ghcr.io"
 USER_NAME="deltanart"
 IMAGE_NAME="weight-tracker"
 TAG="v0.2.2"

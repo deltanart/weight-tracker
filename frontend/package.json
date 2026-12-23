@@ -5,7 +5,7 @@
     "build": "astro build"
   },
   "dependencies": {
-    "astro": "^5.8.0",
+    "astro": "^7.5.2",
     "chart.js": "^4.5.1"
   },
   "devDependencies": {

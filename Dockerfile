@@ -1,5 +1,5 @@
 # Stage 1: Build Astro frontend
-FROM node:20-alpine AS frontend-build
+FROM node:26-alpine AS frontend-build
 WORKDIR /app/frontend
 COPY frontend/package*.json ./
 RUN npm install

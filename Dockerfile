@@ -16,7 +16,7 @@ COPY --from=frontend-build /app/frontend/dist ./cmd/server/frontend/dist
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /weight-tracker ./cmd/server
 
 # Stage 3: Minimal runtime image
-FROM alpine:3.21
+FROM alpine:3.25
 RUN apk add --no-cache ca-certificates tzdata
 WORKDIR /app
 COPY --from=backend-build /weight-tracker .

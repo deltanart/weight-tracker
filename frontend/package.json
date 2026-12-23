@@ -6,7 +6,7 @@
   },
   "dependencies": {
     "astro": "^5.8.0",
-    "chart.js": "^4.5.1"
+    "chart.js": "^4.6.3"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.6",
